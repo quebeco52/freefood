@@ -3,6 +3,7 @@ import express from 'express';
 import type { Express } from 'express';
 import { sequelize } from './config/database.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { listingsRouter } from './routes/listings.js';
 
 export const app: Express = express();
 
@@ -13,5 +14,7 @@ app.get('/health', async (_req, res) => {
     await sequelize.authenticate();
     res.json({ status: 'ok' });
 });
+
+app.use('/listings', listingsRouter);
 
 app.use(errorHandler);
