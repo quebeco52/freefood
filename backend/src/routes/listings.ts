@@ -45,3 +45,18 @@ listingsRouter.get('/', async (req, res) => {
     });
     res.json(listings);
 });
+
+const idParamSchema = z.object({
+    id: z.coerce.number().int().positive(),
+});
+
+listingsRouter.get('/:id', async (req, res) => {
+    const { id } = idParamSchema.parse(req.params);
+
+    const listing = await Listing.findByPk(id);
+    if (!listing) {
+        res.status(404).json({ error: 'Listing not found' });
+        return;
+    }
+    res.json(listing);
+});
