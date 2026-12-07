@@ -12,6 +12,35 @@ const listQuerySchema = z.object({
     q: z.string().trim().min(1).optional(),
 });
 
+const futureDateSchema = z.coerce
+    .date()
+    .refine((date) => date > new Date(), 'Expiry date must be in the future');
+
+
+const createListingSchema = z.object({
+    title: z.string().trim().min(1).max(255),
+    description: z.string().trim().min(1),
+    city: z.string().trim().min(1).max(255),
+    tags: z.array(z.string().trim().min(1).max(255)).default([]),
+    expiryDate: futureDateSchema,
+    // TODO(auth): remove from body and read from authenticated user
+    userId: z.number().int().positive(),
+});
+
+const updateListingSchema = z
+    .object({
+        title: z.string().trim().min(1).max(255).exactOptional(),
+        description: z.string().trim().min(1).exactOptional(),
+        city: z.string().trim().min(1).max(255).exactOptional(),
+        tags: z.array(z.string().trim().min(1).max(255)).exactOptional(),
+        expiryDate: futureDateSchema.exactOptional(),
+    })
+    .refine(
+        (data) => Object.keys(data).length > 0,
+        'At least one field must be provided',
+    );
+
+
 // % and _ are wildcards in LIKE, so escape them in user input
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
@@ -54,9 +83,50 @@ listingsRouter.get('/:id', async (req, res) => {
     const { id } = idParamSchema.parse(req.params);
 
     const listing = await Listing.findByPk(id);
-    if (!listing) {
+    if (!listing || listing.status === 'removed') {
         res.status(404).json({ error: 'Listing not found' });
         return;
     }
     res.json(listing);
 });
+
+listingsRouter.post('/', async (req, res) => {
+    const data = createListingSchema.parse(req.body);
+
+    const listing = await Listing.create(data);
+    res.status(201).json(listing);
+});
+
+listingsRouter.patch('/:id', async (req, res) => {
+    const { id } = idParamSchema.parse(req.params);
+    const data = updateListingSchema.parse(req.body);
+
+    const listing = await Listing.findByPk(id);
+    if (!listing || listing.status === 'removed') {
+        res.status(404).json({ error: 'Listing not found' });
+        return;
+    }
+    // TODO(auth): return 403 if listing.userId !== req.user.id
+    if (listing.status === 'collected') {
+        res.status(409).json({ error: 'Collected listings cannot be updated' });
+        return;
+    }
+
+    await listing.update(data);
+    res.json(listing);
+})
+
+listingsRouter.delete('/:id', async (req, res) => {
+    const { id } = idParamSchema.parse(req.params);
+    const listing = await Listing.findByPk(id);
+    if (!listing || listing.status === 'removed') {
+        res.status(404).json({ error: "Listing not found" });
+        return;
+    }
+    // Todo Auth
+
+    await listing.update({ status: 'removed' });
+    res.status(204).send();
+
+
+})
