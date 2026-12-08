@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler } from 'express';
+import { UnauthorizedError } from 'express-oauth2-jwt-bearer';
 import {
     ForeignKeyConstraintError,
     UniqueConstraintError,
@@ -7,6 +8,14 @@ import {
 import { ZodError } from 'zod';
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+    if (err instanceof UnauthorizedError) {
+        if (err.headers) {
+            res.set(err.headers);
+        }
+        res.status(err.status).json({ error: err.message });
+        return;
+    }
+
     if (err instanceof ZodError) {
         res.status(400).json({
             error: 'Validation error',
