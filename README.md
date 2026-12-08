@@ -14,13 +14,30 @@ Requirements: Node.js, npm, Docker
    cp .env.example .env
    ```
 
-3. Start the database:
+3. Choose **one** of the two options below.
+
+### Option A: Run everything with Docker
+
+```bash
+docker compose up --build
+```
+
+This starts the database, the backend and pgAdmin. The backend is on
+http://localhost:3000 and pgAdmin on http://localhost:5050. The ports come
+from `PORT` and `PGADMIN_PORT` in your `.env`. After you change backend code,
+run the command again to rebuild.
+
+### Option B: Run the backend locally
+
+The backend restarts automatically when you change code.
+
+1. Start the database:
 
    ```bash
    docker compose up -d db
    ```
 
-4. Install and start the backend:
+2. Install and start the backend:
 
    ```bash
    cd backend
