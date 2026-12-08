@@ -19,7 +19,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "seed": "tsx src/runSeed.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

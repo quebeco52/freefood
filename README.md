@@ -51,3 +51,16 @@ The backend restarts automatically when you change code.
    npm run install:all
    npm run dev:backend
    ```
+
+## Test data
+
+To fill the database with test users and listings:
+
+```bash
+cd backend
+npm run seed
+```
+
+This deletes all data in the database first, then adds the same data every time. It does not run in production. It's also possible to run in docker using `docker compose exec backend npm run seed`.
+
+Use this data to test the list and the filters with the same listings. Listings 1-16 show in the public list, 17-20 are hidden.
