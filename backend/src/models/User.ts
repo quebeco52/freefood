@@ -4,6 +4,7 @@ import { sequelize } from "../config/database.js";
 
 export class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
     declare id: CreationOptional<number>;
+    declare auth0Id: string;
     declare name: string;
     declare email: string;
     declare createdAt: CreationOptional<Date>;
@@ -16,6 +17,11 @@ User.init(
             type: DataTypes.INTEGER,
             autoIncrement: true,
             primaryKey: true,
+        },
+        auth0Id: {
+            type: DataTypes.STRING,
+            allowNull: false,
+            unique: true,
         },
         name: {
             type: DataTypes.STRING,
