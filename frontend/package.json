@@ -1,17 +1,18 @@
 {
   "name": "frontend",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "Freefood static frontend (HTML + JS + Tailwind CLI)",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build:css": "tailwindcss -i ./src/input.css -o ./css/styles.css --minify",
+    "watch:css": "tailwindcss -i ./src/input.css -o ./css/styles.css --watch",
+    "build": "npm run build:css",
+    "dev": "npm run build:css && node server.mjs",
+    "start": "npm run build:css && node server.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
     "@tailwindcss/cli": "^4.3.5",
+    "serve": "^14.2.5",
     "tailwindcss": "^4.3.5"
   }
 }
