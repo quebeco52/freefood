@@ -35,6 +35,7 @@ export async function seedDatabase() {
     user: await User.create({
       name,
       email: `${name.toLowerCase()}@example.com`,
+      auth0Id: `auth0|seed-${name.toLowerCase()}`,
     }),
     city,
   });
