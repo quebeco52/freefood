@@ -31,27 +31,6 @@ New terminal:
 cd frontend
 npm start
 # or: npm run dev
-```
-
-Open the URL Vite prints (usually **http://127.0.0.1:5500/** or your LAN IP on port 5500).
-
-```powershell
-# Terminal A — backend
-cd "all the way down to ...\freefood"
-docker compose up -d db
-cd backend
-$env:PORT = "3001"
-npm run seed   # first time / reset
-npm run dev
-
-# Terminal B — frontend (frontend/.env already has VITE_API_PORT=3001)
-cd "D:\Utbildningar\Sundsgården-Backend\FinalProject\freefood\frontend"
-npm start
-```
-
-Open **http://192.168.0.103:5500/** (prefer the Network URL Vite prints; localhost may fail).
-
-Equivalent without `.env`:
 
 ```powershell
 $env:VITE_API_PORT = "3001"
