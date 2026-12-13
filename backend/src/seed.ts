@@ -179,7 +179,7 @@ export async function seedDatabase() {
       owner: johan,
     },
 
-    // 17-20 must NOT be in the public list. Only date or status hides them.
+    // 17-21 must NOT be in the public list. Only date or status hides them.
     {
       title: "Naturell yoghurt, 3 liter",
       description:
@@ -215,6 +215,14 @@ export async function seedDatabase() {
       owner: karin,
       status: "removed",
     },
+    {
+      title: "Pasta och ris, flyttkartong",
+      description: "Pasta och ris från ett skafferi. Möllevången.",
+      tags: ["skafferi", "vegan"],
+      days: -2,
+      owner: johan,
+      status: "not_collected",
+    },
   ];
 
   const created: Listing[] = [];
@@ -238,4 +246,18 @@ export async function seedDatabase() {
     throw new Error("Seed data has no reserved listing");
   }
   await Reservation.create({ listingId: reserved.id, userId: maria.user.id });
+
+  // The collected listing was reserved by Erik
+  const collected = created.find((l) => l.status === "collected");
+  if (!collected) {
+    throw new Error("Seed data has no collected listing");
+  }
+  await Reservation.create({ listingId: collected.id, userId: erik.user.id });
+
+  // The not_collected listing was reserved by Anna, so Anna is blocked for 7 days after its expiry
+  const missed = created.find((l) => l.status === "not_collected");
+  if (!missed) {
+    throw new Error("Seed data has no not_collected listing");
+  }
+  await Reservation.create({ listingId: missed.id, userId: anna.user.id });
 }

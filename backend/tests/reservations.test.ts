@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -47,6 +48,7 @@ describe('POST /listings/:id/reservation', () => {
         const listing = fakeListing();
         vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
         const created = { id: 5, listingId: 1, userId: 2 };
+        vi.spyOn(Reservation, 'findOne').mockResolvedValue(null);
         const createSpy = vi
             .spyOn(Reservation, 'create')
             .mockResolvedValue(created as any);
@@ -227,5 +229,276 @@ describe('DELETE /listings/:id/reservation', () => {
         const res = await request(app).delete('/listings/1/reservation');
 
         expect(res.status).toBe(409);
+    });
+});
+
+describe('POST /listings/:id/reservation (blocked after missed pickup)', () => {
+    it('returns 403 when the user has a recent missed pickup', async () => {
+        mockTransaction();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(fakeListing() as any);
+        vi.spyOn(Reservation, 'findOne').mockResolvedValue({ id: 9 } as any);
+        const createSpy = vi.spyOn(Reservation, 'create');
+
+        const res = await request(app).post('/listings/1/reservation');
+
+        expect(res.status).toBe(403);
+        expect(createSpy).not.toHaveBeenCalled();
+    });
+});
+
+describe('POST /listings/:id/collected', () => {
+    it('marks a reserved listing as collected', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({ status: 'reserved' });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(200);
+        expect(listing.update).toHaveBeenCalledWith(
+            { status: 'collected' },
+            expect.anything(),
+        );
+    });
+
+    it('lets the owner undo a not_collected mark', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({ status: 'not_collected' });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(200);
+        expect(listing.update).toHaveBeenCalledWith(
+            { status: 'collected' },
+            expect.anything(),
+        );
+    });
+
+    it('returns 403 when you are not the owner', async () => {
+        mockTransaction();
+        const listing = fakeListing({ status: 'reserved' });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(403);
+        expect(listing.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 when the listing is not reserved', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(fakeListing() as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(409);
+    });
+
+    it('returns 404 when the listing does not exist', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(null);
+
+        const res = await request(app).post('/listings/999/collected');
+
+        expect(res.status).toBe(404);
+    });
+});
+
+describe('POST /listings/:id/not-collected', () => {
+    it('marks an expired reserved listing as not_collected', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({
+            status: 'reserved',
+            expiryDate: new Date(Date.now() - HOUR),
+        });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/not-collected');
+
+        expect(res.status).toBe(200);
+        expect(listing.update).toHaveBeenCalledWith(
+            { status: 'not_collected' },
+            expect.anything(),
+        );
+    });
+
+    it('returns 409 when the listing has not expired yet', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({ status: 'reserved' });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/not-collected');
+
+        expect(res.status).toBe(409);
+        expect(listing.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 when the listing is not reserved', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(
+            fakeListing({ expiryDate: new Date(Date.now() - HOUR) }) as any,
+        );
+
+        const res = await request(app).post('/listings/1/not-collected');
+
+        expect(res.status).toBe(409);
+    });
+
+    it('returns 403 when you are not the owner', async () => {
+        mockTransaction();
+        const listing = fakeListing({
+            status: 'reserved',
+            expiryDate: new Date(Date.now() - HOUR),
+        });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/not-collected');
+
+        expect(res.status).toBe(403);
+        expect(listing.update).not.toHaveBeenCalled();
+    });
+});
+
+describe('time windows for marking', () => {
+    it('returns 409 for not-collected more than 1 day after expiry', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({
+            status: 'reserved',
+            expiryDate: new Date(Date.now() - 25 * HOUR),
+        });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/not-collected');
+
+        expect(res.status).toBe(409);
+        expect(listing.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 for collected more than 7 days after expiry', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({
+            status: 'not_collected',
+            expiryDate: new Date(Date.now() - 8 * 24 * HOUR),
+        });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(409);
+        expect(listing.update).not.toHaveBeenCalled();
+    });
+
+    it('lets the owner undo not_collected 6 days after expiry', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({
+            status: 'not_collected',
+            expiryDate: new Date(Date.now() - 6 * 24 * HOUR),
+        });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(200);
+        expect(listing.update).toHaveBeenCalledWith(
+            { status: 'collected' },
+            expect.anything(),
+        );
+    });
+});
+
+describe('blocking query after a missed pickup', () => {
+    it('looks for a not_collected listing from the last 7 days', async () => {
+        mockTransaction();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(fakeListing() as any);
+        const findOneSpy = vi
+            .spyOn(Reservation, 'findOne')
+            .mockResolvedValue(null);
+        vi.spyOn(Reservation, 'create').mockResolvedValue({ id: 5 } as any);
+
+        await request(app).post('/listings/1/reservation');
+
+        const arg = findOneSpy.mock.calls[0]![0] as any;
+        expect(arg.where).toEqual({ userId: 2 });
+        const include = arg.include[0];
+        expect(include.model).toBe(Listing);
+        expect(include.required).toBe(true);
+        expect(include.where.status).toBe('not_collected');
+        const limit = include.where.expiryDate[Op.gt] as Date;
+        const expected = Date.now() - 7 * 24 * HOUR;
+        expect(Math.abs(limit.getTime() - expected)).toBeLessThan(5000);
+    });
+});
+
+describe('new routes: validation and auth', () => {
+    it.each(['collected', 'not-collected'])(
+        'returns 400 for an invalid id on %s',
+        async (path) => {
+            const res = await request(app).post('/listings/abc/' + path);
+
+            expect(res.status).toBe(400);
+        },
+    );
+
+    it.each(['collected', 'not-collected'])(
+        'returns 401 when there is no user on %s',
+        async (path) => {
+            currentUser.value = undefined;
+
+            const res = await request(app).post('/listings/1/' + path);
+
+            expect(res.status).toBe(401);
+        },
+    );
+
+    it('returns 404 on not-collected when the listing does not exist', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(null);
+
+        const res = await request(app).post('/listings/999/not-collected');
+
+        expect(res.status).toBe(404);
+    });
+});
+
+describe('collected window on a reserved listing', () => {
+    it('returns 409 more than 7 days after expiry', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({
+            status: 'reserved',
+            expiryDate: new Date(Date.now() - 8 * 24 * HOUR),
+        });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(409);
+        expect(listing.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 200 3 days after expiry', async () => {
+        currentUser.value = { id: 1 };
+        mockTransaction();
+        const listing = fakeListing({
+            status: 'reserved',
+            expiryDate: new Date(Date.now() - 3 * 24 * HOUR),
+        });
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue(listing as any);
+
+        const res = await request(app).post('/listings/1/collected');
+
+        expect(res.status).toBe(200);
     });
 });

@@ -107,8 +107,8 @@ listingsRouter.patch('/:id', async (req, res) => {
         return;
     }
     // TODO(auth): return 403 if listing.userId !== req.user.id
-    if (listing.status === 'collected') {
-        res.status(409).json({ error: 'Collected listings cannot be updated' });
+    if (listing.status !== 'available') {
+        res.status(409).json({ error: 'Only available listings can be updated' });
         return;
     }
 
@@ -124,6 +124,17 @@ listingsRouter.delete('/:id', async (req, res) => {
         return;
     }
     // Todo Auth
+
+    if (listing.expiryDate <= new Date()) {
+        res.status(409).json({ error: 'Expired listings cannot be removed' });
+        return;
+    }
+    if (listing.status === 'reserved' || listing.status === 'collected') {
+        res.status(409).json({
+            error: 'Reserved or collected listings cannot be removed',
+        });
+        return;
+    }
 
     await listing.update({ status: 'removed' });
     res.status(204).send();
