@@ -9,7 +9,7 @@ import type {
 import { sequelize } from '../config/database.js';
 import type { User } from './User.js';
 
-export const LISTING_STATUSES = ["available", "reserved", "collected", "removed"] as const;
+export const LISTING_STATUSES = ["available", "reserved", "collected", "not_collected", "removed"] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
 
 /**

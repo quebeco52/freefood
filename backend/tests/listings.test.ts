@@ -461,7 +461,7 @@ describe('PATCH /listings/:id', () => {
 
         expect(res.status).toBe(409);
         expect(res.body).toEqual({
-            error: 'Collected listings cannot be updated',
+            error: 'Only available listings can be updated',
         });
     });
 
@@ -483,6 +483,7 @@ describe('DELETE /listings/:id', () => {
         vi.spyOn(Listing, 'findByPk').mockResolvedValue({
             id: 1,
             status: 'available',
+            expiryDate: new Date(futureDate),
             update,
         } as any);
 
@@ -531,6 +532,7 @@ describe('DELETE then GET /listings/:id', () => {
             .mockResolvedValueOnce({
                 id: 1,
                 status: 'available',
+                expiryDate: new Date(futureDate),
                 update,
             } as any)
             .mockResolvedValueOnce({
@@ -545,4 +547,75 @@ describe('DELETE then GET /listings/:id', () => {
         expect(get.status).toBe(404);
         expect(findByPk).toHaveBeenCalledTimes(2);
     });
+});
+
+describe('DELETE /listings/:id (rules)', () => {
+    it('returns 409 when the listing has expired', async () => {
+        const update = vi.fn();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue({
+            id: 1,
+            status: 'available',
+            expiryDate: new Date(pastDate),
+            update,
+        } as any);
+
+        const res = await request(app).delete('/listings/1');
+
+        expect(res.status).toBe(409);
+        expect(update).not.toHaveBeenCalled();
+    });
+
+    it.each(['reserved', 'collected'])(
+        'returns 409 when the listing is %s',
+        async (status) => {
+            const update = vi.fn();
+            vi.spyOn(Listing, 'findByPk').mockResolvedValue({
+                id: 1,
+                status,
+                expiryDate: new Date(futureDate),
+                update,
+            } as any);
+
+            const res = await request(app).delete('/listings/1');
+
+            expect(res.status).toBe(409);
+            expect(update).not.toHaveBeenCalled();
+        },
+    );
+
+    it('returns 409 when the listing is not_collected', async () => {
+        const update = vi.fn();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue({
+            id: 1,
+            status: 'not_collected',
+            expiryDate: new Date(pastDate),
+            update,
+        } as any);
+
+        const res = await request(app).delete('/listings/1');
+
+        expect(res.status).toBe(409);
+        expect(update).not.toHaveBeenCalled();
+    });
+});
+
+describe('PATCH /listings/:id (only available)', () => {
+    it.each(['reserved', 'not_collected'])(
+        'returns 409 when the listing is %s',
+        async (status) => {
+            const update = vi.fn();
+            vi.spyOn(Listing, 'findByPk').mockResolvedValue({
+                id: 1,
+                status,
+                update,
+            } as any);
+
+            const res = await request(app)
+                .patch('/listings/1')
+                .send({ title: 'New title' });
+
+            expect(res.status).toBe(409);
+            expect(update).not.toHaveBeenCalled();
+        },
+    );
 });
