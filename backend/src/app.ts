@@ -5,6 +5,7 @@ import { sequelize } from './config/database.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { listingsRouter } from './routes/listings.js';
 import { reservationsRouter } from './routes/reservations.js';
+import { usersRouter } from './routes/users.js';
 
 export const app: Express = express();
 
@@ -16,6 +17,7 @@ app.get('/health', async (_req, res) => {
     res.json({ status: 'ok' });
 });
 
+app.use('/users', usersRouter);
 app.use('/listings', listingsRouter);
 app.use('/listings', reservationsRouter);
 
