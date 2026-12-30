@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Op } from 'sequelize';
 import type { WhereOptions } from 'sequelize';
 import { z } from 'zod';
+import { requireUser, verifyJwt } from '../middlewares/auth.js';
 import { Listing } from '../models/index.js';
 
 export const listingsRouter = Router();
@@ -23,8 +24,6 @@ const createListingSchema = z.object({
     city: z.string().trim().min(1).max(255),
     tags: z.array(z.string().trim().min(1).max(255)).default([]),
     expiryDate: futureDateSchema,
-    // TODO(auth): remove from body and read from authenticated user
-    userId: z.number().int().positive(),
 });
 
 const updateListingSchema = z
@@ -90,14 +89,26 @@ listingsRouter.get('/:id', async (req, res) => {
     res.json(listing);
 });
 
-listingsRouter.post('/', async (req, res) => {
+listingsRouter.post('/', verifyJwt, requireUser, async (req, res) => {
+    const user = req.user;
+    if (!user) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+    }
+
     const data = createListingSchema.parse(req.body);
 
-    const listing = await Listing.create(data);
+    const listing = await Listing.create({ ...data, userId: user.id });
     res.status(201).json(listing);
 });
 
-listingsRouter.patch('/:id', async (req, res) => {
+listingsRouter.patch('/:id', verifyJwt, requireUser, async (req, res) => {
+    const user = req.user;
+    if (!user) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+    }
+
     const { id } = idParamSchema.parse(req.params);
     const data = updateListingSchema.parse(req.body);
 
@@ -106,7 +117,10 @@ listingsRouter.patch('/:id', async (req, res) => {
         res.status(404).json({ error: 'Listing not found' });
         return;
     }
-    // TODO(auth): return 403 if listing.userId !== req.user.id
+    if (listing.userId !== user.id) {
+        res.status(403).json({ error: 'This is not your listing' });
+        return;
+    }
     if (listing.status !== 'available') {
         res.status(409).json({ error: 'Only available listings can be updated' });
         return;
@@ -114,16 +128,25 @@ listingsRouter.patch('/:id', async (req, res) => {
 
     await listing.update(data);
     res.json(listing);
-})
+});
 
-listingsRouter.delete('/:id', async (req, res) => {
+listingsRouter.delete('/:id', verifyJwt, requireUser, async (req, res) => {
+    const user = req.user;
+    if (!user) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+    }
+
     const { id } = idParamSchema.parse(req.params);
     const listing = await Listing.findByPk(id);
     if (!listing || listing.status === 'removed') {
-        res.status(404).json({ error: "Listing not found" });
+        res.status(404).json({ error: 'Listing not found' });
         return;
     }
-    // Todo Auth
+    if (listing.userId !== user.id) {
+        res.status(403).json({ error: 'This is not your listing' });
+        return;
+    }
 
     if (listing.expiryDate <= new Date()) {
         res.status(409).json({ error: 'Expired listings cannot be removed' });
@@ -138,6 +161,4 @@ listingsRouter.delete('/:id', async (req, res) => {
 
     await listing.update({ status: 'removed' });
     res.status(204).send();
-
-
-})
+});

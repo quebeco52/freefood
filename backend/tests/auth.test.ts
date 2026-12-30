@@ -1,8 +1,11 @@
 import { UnauthorizedError } from 'express-oauth2-jwt-bearer';
+import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { app } from '../src/app.js';
+import { sequelize } from '../src/config/database.js';
 import { requireUser } from '../src/middlewares/auth.js';
 import { errorHandler } from '../src/middlewares/errorHandler.js';
-import { User } from '../src/models/index.js';
+import { Listing, User } from '../src/models/index.js';
 
 function createMockRes() {
     const res: any = {
@@ -64,5 +67,57 @@ describe('errorHandler Auth0 errors', () => {
 
         expect(res.status).toHaveBeenCalledWith(401);
         expect(res.json).toHaveBeenCalledWith({ error: 'Invalid token' });
+    });
+});
+
+describe('API route protection with Auth0 JWT', () => {
+    it.each([
+        ['get', '/users/me'],
+        ['put', '/users/me'],
+        ['post', '/listings'],
+        ['patch', '/listings/1'],
+        ['delete', '/listings/1'],
+        ['post', '/listings/1/reservation'],
+        ['delete', '/listings/1/reservation'],
+        ['post', '/listings/1/collected'],
+        ['post', '/listings/1/not-collected'],
+    ] as const)(
+        'returns 401 on %s %s when no Authorization header is provided',
+        async (method, path) => {
+            const res = await request(app)[method](path);
+
+            expect(res.status).toBe(401);
+        },
+    );
+
+    it('returns 401 when an invalid Bearer token is provided', async () => {
+        const res = await request(app)
+            .post('/listings')
+            .set('Authorization', 'Bearer not-a-valid-jwt')
+            .send({
+                title: 'Bread',
+                description: 'Fresh',
+                city: 'Stockholm',
+                expiryDate: new Date(Date.now() + 86_400_000).toISOString(),
+            });
+
+        expect(res.status).toBe(401);
+    });
+
+    it('allows unauthenticated access to public routes', async () => {
+        vi.spyOn(sequelize, 'authenticate').mockResolvedValue(undefined);
+        vi.spyOn(Listing, 'findAll').mockResolvedValue([]);
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue({
+            id: 1,
+            status: 'available',
+        } as any);
+
+        const health = await request(app).get('/health');
+        const list = await request(app).get('/listings');
+        const detail = await request(app).get('/listings/1');
+
+        expect(health.status).toBe(200);
+        expect(list.status).toBe(200);
+        expect(detail.status).toBe(200);
     });
 });

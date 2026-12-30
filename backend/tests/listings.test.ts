@@ -1,7 +1,19 @@
-import { ForeignKeyConstraintError } from 'sequelize';
-import { Op } from 'sequelize';
+import { ForeignKeyConstraintError, Op } from 'sequelize';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const currentUser = vi.hoisted(() => ({
+    value: { id: 1 } as { id: number } | undefined,
+}));
+
+vi.mock('../src/middlewares/auth.js', () => ({
+    verifyJwt: (_req: any, _res: any, next: any) => next(),
+    requireUser: (req: any, _res: any, next: any) => {
+        req.user = currentUser.value;
+        next();
+    },
+}));
+
 import { app } from '../src/app.js';
 import { Listing } from '../src/models/index.js';
 
@@ -21,6 +33,7 @@ const sampleListing = {
 
 afterEach(() => {
     vi.restoreAllMocks();
+    currentUser.value = { id: 1 };
 });
 
 describe('GET /listings', () => {
@@ -202,7 +215,7 @@ describe('GET /listings/:id', () => {
 });
 
 describe('POST /listings', () => {
-    it('creates a listing and returns 201', async () => {
+    it('creates a listing using the authenticated user and returns 201', async () => {
         const created = {
             id: 1,
             title: 'Sourdough bread',
@@ -222,7 +235,6 @@ describe('POST /listings', () => {
             description: 'Half a loaf left over',
             city: 'Stockholm',
             expiryDate: futureDate,
-            userId: 1,
         });
 
         expect(res.status).toBe(201);
@@ -237,6 +249,29 @@ describe('POST /listings', () => {
         });
     });
 
+    it('ignores userId in request body and uses authenticated user', async () => {
+        currentUser.value = { id: 7 };
+        const created = { ...sampleListing, userId: 7 };
+        const createSpy = vi
+            .spyOn(Listing, 'create')
+            .mockResolvedValue(created as any);
+
+        const res = await request(app).post('/listings').send({
+            title: 'Sourdough bread',
+            description: 'Half a loaf left over',
+            city: 'Stockholm',
+            expiryDate: futureDate,
+            userId: 999,
+        });
+
+        expect(res.status).toBe(201);
+        expect(createSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                userId: 7,
+            }),
+        );
+    });
+
     it('creates a listing with tags', async () => {
         const created = { ...sampleListing, tags: ['vegan', 'bröd'] };
         const createSpy = vi
@@ -249,7 +284,6 @@ describe('POST /listings', () => {
             city: 'Stockholm',
             tags: [' vegan ', 'bröd'],
             expiryDate: futureDate,
-            userId: 1,
         });
 
         expect(res.status).toBe(201);
@@ -260,6 +294,22 @@ describe('POST /listings', () => {
         );
     });
 
+    it('returns 401 when there is no authenticated user', async () => {
+        currentUser.value = undefined;
+        const createSpy = vi.spyOn(Listing, 'create');
+
+        const res = await request(app).post('/listings').send({
+            title: 'Bread',
+            description: 'Left over',
+            city: 'Stockholm',
+            expiryDate: futureDate,
+        });
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ error: 'Unauthorized' });
+        expect(createSpy).not.toHaveBeenCalled();
+    });
+
     it('returns 400 when title is missing', async () => {
         const createSpy = vi.spyOn(Listing, 'create');
 
@@ -267,7 +317,6 @@ describe('POST /listings', () => {
             description: 'No title',
             city: 'Stockholm',
             expiryDate: futureDate,
-            userId: 1,
         });
 
         expect(res.status).toBe(400);
@@ -283,7 +332,6 @@ describe('POST /listings', () => {
             description: 'Blank title',
             city: 'Stockholm',
             expiryDate: futureDate,
-            userId: 1,
         });
 
         expect(res.status).toBe(400);
@@ -296,21 +344,6 @@ describe('POST /listings', () => {
 
         const res = await request(app).post('/listings').send({
             title: 'Bread',
-            city: 'Stockholm',
-            expiryDate: futureDate,
-            userId: 1,
-        });
-
-        expect(res.status).toBe(400);
-        expect(createSpy).not.toHaveBeenCalled();
-    });
-
-    it('returns 400 when userId is missing', async () => {
-        const createSpy = vi.spyOn(Listing, 'create');
-
-        const res = await request(app).post('/listings').send({
-            title: 'Bread',
-            description: 'Left over',
             city: 'Stockholm',
             expiryDate: futureDate,
         });
@@ -327,7 +360,6 @@ describe('POST /listings', () => {
             description: 'Probably fine',
             city: 'Stockholm',
             expiryDate: pastDate,
-            userId: 1,
         });
 
         expect(res.status).toBe(400);
@@ -335,7 +367,7 @@ describe('POST /listings', () => {
         expect(createSpy).not.toHaveBeenCalled();
     });
 
-    it('returns 400 when userId does not exist', async () => {
+    it('returns 400 when referenced user does not exist', async () => {
         vi.spyOn(Listing, 'create').mockRejectedValue(
             new ForeignKeyConstraintError({}),
         );
@@ -345,7 +377,6 @@ describe('POST /listings', () => {
             description: 'Freshly cooked',
             city: 'Stockholm',
             expiryDate: futureDate,
-            userId: 999,
         });
 
         expect(res.status).toBe(400);
@@ -359,6 +390,7 @@ describe('PATCH /listings/:id', () => {
     it('updates provided fields and returns 200', async () => {
         const fakeListing: any = {
             id: 1,
+            userId: 1,
             title: 'Old title',
             status: 'available',
             update: vi.fn(async function (this: any, data: object) {
@@ -380,6 +412,7 @@ describe('PATCH /listings/:id', () => {
     it('updates multiple fields including tags and expiryDate', async () => {
         const fakeListing: any = {
             id: 1,
+            userId: 1,
             status: 'available',
             update: vi.fn(async function (this: any, data: object) {
                 Object.assign(this, data);
@@ -402,6 +435,37 @@ describe('PATCH /listings/:id', () => {
             tags: ['fest'],
             expiryDate: new Date(futureDate),
         });
+    });
+
+    it('returns 401 when there is no authenticated user', async () => {
+        currentUser.value = undefined;
+        const findSpy = vi.spyOn(Listing, 'findByPk');
+
+        const res = await request(app)
+            .patch('/listings/1')
+            .send({ title: 'New title' });
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ error: 'Unauthorized' });
+        expect(findSpy).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 when updating another user listing', async () => {
+        const update = vi.fn();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue({
+            id: 1,
+            userId: 2,
+            status: 'available',
+            update,
+        } as any);
+
+        const res = await request(app)
+            .patch('/listings/1')
+            .send({ title: 'New title' });
+
+        expect(res.status).toBe(403);
+        expect(res.body).toEqual({ error: 'This is not your listing' });
+        expect(update).not.toHaveBeenCalled();
     });
 
     it('returns 400 when no fields are provided', async () => {
@@ -439,6 +503,7 @@ describe('PATCH /listings/:id', () => {
     it('returns 404 when listing is removed', async () => {
         vi.spyOn(Listing, 'findByPk').mockResolvedValue({
             id: 1,
+            userId: 1,
             status: 'removed',
         } as any);
 
@@ -452,6 +517,7 @@ describe('PATCH /listings/:id', () => {
     it('returns 409 when listing is already collected', async () => {
         vi.spyOn(Listing, 'findByPk').mockResolvedValue({
             id: 1,
+            userId: 1,
             status: 'collected',
         } as any);
 
@@ -482,6 +548,7 @@ describe('DELETE /listings/:id', () => {
         const update = vi.fn().mockResolvedValue(undefined);
         vi.spyOn(Listing, 'findByPk').mockResolvedValue({
             id: 1,
+            userId: 1,
             status: 'available',
             expiryDate: new Date(futureDate),
             update,
@@ -492,6 +559,34 @@ describe('DELETE /listings/:id', () => {
         expect(res.status).toBe(204);
         expect(res.body).toEqual({});
         expect(update).toHaveBeenCalledWith({ status: 'removed' });
+    });
+
+    it('returns 401 when there is no authenticated user', async () => {
+        currentUser.value = undefined;
+        const findSpy = vi.spyOn(Listing, 'findByPk');
+
+        const res = await request(app).delete('/listings/1');
+
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ error: 'Unauthorized' });
+        expect(findSpy).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 when deleting another user listing', async () => {
+        const update = vi.fn();
+        vi.spyOn(Listing, 'findByPk').mockResolvedValue({
+            id: 1,
+            userId: 2,
+            status: 'available',
+            expiryDate: new Date(futureDate),
+            update,
+        } as any);
+
+        const res = await request(app).delete('/listings/1');
+
+        expect(res.status).toBe(403);
+        expect(res.body).toEqual({ error: 'This is not your listing' });
+        expect(update).not.toHaveBeenCalled();
     });
 
     it('returns 404 if listing does not exist', async () => {
@@ -506,6 +601,7 @@ describe('DELETE /listings/:id', () => {
     it('returns 404 if listing is already removed', async () => {
         vi.spyOn(Listing, 'findByPk').mockResolvedValue({
             id: 1,
+            userId: 1,
             status: 'removed',
         } as any);
 
@@ -531,12 +627,14 @@ describe('DELETE then GET /listings/:id', () => {
             .spyOn(Listing, 'findByPk')
             .mockResolvedValueOnce({
                 id: 1,
+                userId: 1,
                 status: 'available',
                 expiryDate: new Date(futureDate),
                 update,
             } as any)
             .mockResolvedValueOnce({
                 id: 1,
+                userId: 1,
                 status: 'removed',
             } as any);
 
@@ -554,6 +652,7 @@ describe('DELETE /listings/:id (rules)', () => {
         const update = vi.fn();
         vi.spyOn(Listing, 'findByPk').mockResolvedValue({
             id: 1,
+            userId: 1,
             status: 'available',
             expiryDate: new Date(pastDate),
             update,
@@ -571,6 +670,7 @@ describe('DELETE /listings/:id (rules)', () => {
             const update = vi.fn();
             vi.spyOn(Listing, 'findByPk').mockResolvedValue({
                 id: 1,
+                userId: 1,
                 status,
                 expiryDate: new Date(futureDate),
                 update,
@@ -587,6 +687,7 @@ describe('DELETE /listings/:id (rules)', () => {
         const update = vi.fn();
         vi.spyOn(Listing, 'findByPk').mockResolvedValue({
             id: 1,
+            userId: 1,
             status: 'not_collected',
             expiryDate: new Date(pastDate),
             update,
@@ -606,6 +707,7 @@ describe('PATCH /listings/:id (only available)', () => {
             const update = vi.fn();
             vi.spyOn(Listing, 'findByPk').mockResolvedValue({
                 id: 1,
+                userId: 1,
                 status,
                 update,
             } as any);
