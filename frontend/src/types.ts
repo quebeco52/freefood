@@ -2,10 +2,25 @@ export const LISTING_STATUSES = [
   'available',
   'reserved',
   'collected',
+  'not_collected',
   'removed',
 ] as const;
 
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
+
+export type AppUser = {
+  id: number;
+  auth0Id: string;
+  name: string;
+  email: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SyncUserInput = {
+  name: string;
+  email: string;
+};
 
 export type Listing = {
   id: number;
@@ -32,7 +47,6 @@ export type CreateListingInput = {
   city: string;
   tags: string[];
   expiryDate: string;
-  userId: number;
 };
 
 export type UpdateListingInput = {

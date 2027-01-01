@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { Alert } from '../components/Alert';
 import { StatusBadge } from '../components/StatusBadge';
-import { useDemoUser } from '../context/DemoUserContext';
+import { useAuth } from '../context/AuthContext';
 import { daysUntil, formatDate, formatDateTime } from '../format';
 import type { Listing } from '../types';
 
@@ -11,7 +11,8 @@ export function ListingDetailPage() {
   const { id } = useParams();
   const listingId = Number(id);
   const navigate = useNavigate();
-  const { user } = useDemoUser();
+  const { user, isAuthenticated, isConfigured, isSecureOrigin, login } =
+    useAuth();
 
   const [listing, setListing] = useState<Listing | null>(null);
   const [loading, setLoading] = useState(true);
@@ -95,8 +96,10 @@ export function ListingDetailPage() {
   if (!listing) return null;
 
   const days = daysUntil(listing.expiryDate);
-  const isOwner = listing.userId === user.id;
-  const canEdit = isOwner && listing.status !== 'collected';
+  const isOwner = Boolean(user && listing.userId === user.id);
+  const isExpired = new Date(listing.expiryDate) <= new Date();
+  const canEdit = isOwner && listing.status === 'available';
+  const canDelete = isOwner && listing.status === 'available' && !isExpired;
 
   return (
     <div className="page-shell fade-up max-w-3xl space-y-6">
@@ -172,14 +175,22 @@ export function ListingDetailPage() {
             </div>
           )}
 
-          {!isOwner && (
+          {!isAuthenticated && isConfigured && isSecureOrigin && (
             <Alert tone="info">
-              Reservation via API finns ännu inte i backend. Kontakta ägaren
-              utanför appen tills vidare.
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>Logga in för att hantera dina egna annonser.</span>
+                <button
+                  type="button"
+                  onClick={() => void login(`/listings/${listing.id}`)}
+                  className="rounded-md bg-leaf-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-leaf-800"
+                >
+                  Logga in
+                </button>
+              </div>
             </Alert>
           )}
 
-          {isOwner && (
+          {isOwner && (canEdit || canDelete) && (
             <div className="flex flex-wrap gap-3 border-t border-leaf-900/10 pt-5">
               {canEdit && (
                 <Link
@@ -189,14 +200,16 @@ export function ListingDetailPage() {
                   Redigera
                 </Link>
               )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onDelete()}
-                className="rounded-lg border border-rose-300 px-4 py-2.5 text-sm font-semibold text-danger transition hover:bg-rose-50 disabled:opacity-50"
-              >
-                {busy ? 'Tar bort…' : 'Ta bort'}
-              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onDelete()}
+                  className="rounded-lg border border-rose-300 px-4 py-2.5 text-sm font-semibold text-danger transition hover:bg-rose-50 disabled:opacity-50"
+                >
+                  {busy ? 'Tar bort…' : 'Ta bort'}
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { getApiBaseUrl } from '../api';
-import { useDemoUser } from '../context/DemoUserContext';
+import { useAuth } from '../context/AuthContext';
+import { Alert } from './Alert';
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   [
@@ -11,7 +12,21 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   ].join(' ');
 
 export function Layout() {
-  const { user, users, setUserId } = useDemoUser();
+  const {
+    isConfigured,
+    isSecureOrigin,
+    isLoading,
+    isAuthenticated,
+    user,
+    auth0User,
+    error,
+    login,
+    logout,
+    retrySync,
+  } = useAuth();
+
+  const displayName =
+    user?.name || auth0User?.name || auth0User?.email || 'Inloggad';
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -40,25 +55,65 @@ export function Layout() {
             </NavLink>
           </nav>
 
-          <label className="flex items-center gap-2 text-sm text-muted">
-            <span className="hidden sm:inline">Agerar som</span>
-            <select
-              className="rounded-md border border-leaf-900/15 bg-white px-2.5 py-1.5 text-sm text-ink shadow-sm outline-none focus:border-leaf-700 focus:ring-2 focus:ring-leaf-300"
-              value={user.id}
-              onChange={(e) => setUserId(Number(e.target.value))}
-              aria-label="Välj demoanvändare"
-            >
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} · {u.city}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex items-center gap-2.5 text-sm">
+            {!isConfigured ? (
+              <span className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900">
+                Auth0 ej konfigurerat
+              </span>
+            ) : !isSecureOrigin ? (
+              <span className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900">
+                Kräver localhost / HTTPS
+              </span>
+            ) : isLoading ? (
+              <span className="text-muted">Laddar…</span>
+            ) : isAuthenticated ? (
+              <>
+                <span
+                  className="hidden max-w-44 truncate font-medium text-leaf-950 sm:inline"
+                  title={user?.email || auth0User?.email}
+                >
+                  {displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="rounded-md border border-leaf-900/15 bg-white px-3 py-1.5 text-sm font-semibold text-leaf-900 shadow-sm transition hover:bg-leaf-50"
+                >
+                  Logga ut
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void login()}
+                className="rounded-md bg-leaf-900 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-leaf-800"
+              >
+                Logga in
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
       <main className="flex-1 py-8 sm:py-10">
+        {error && (
+          <div className="page-shell mb-6">
+            <Alert tone="error">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>{error}</span>
+                {isAuthenticated && !user && (
+                  <button
+                    type="button"
+                    onClick={() => void retrySync()}
+                    className="rounded-md border border-rose-300 bg-white px-3 py-1 text-xs font-semibold text-rose-900 transition hover:bg-rose-50"
+                  >
+                    Försök igen
+                  </button>
+                )}
+              </div>
+            </Alert>
+          </div>
+        )}
         <Outlet />
       </main>
 
@@ -69,7 +124,10 @@ export function Layout() {
           <form>…</form>
           */}
           <span className="mt-1 block text-xs">
-            API: <span className="font-medium text-leaf-800">{getApiBaseUrl()}</span>
+            API:{' '}
+            <span className="font-medium text-leaf-800">
+              {getApiBaseUrl()}
+            </span>
           </span>
         </div>
       </footer>
