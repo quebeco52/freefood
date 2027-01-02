@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { Alert } from '../components/Alert';
-import { useDemoUser } from '../context/DemoUserContext';
+import { useAuth } from '../context/AuthContext';
 import { parseTags, toDatetimeLocalValue } from '../format';
 
 type Mode = 'create' | 'edit';
@@ -11,20 +11,27 @@ export function ListingFormPage({ mode }: { mode: Mode }) {
   const { id } = useParams();
   const listingId = Number(id);
   const navigate = useNavigate();
-  const { user } = useDemoUser();
+  const location = useLocation();
+  const {
+    isConfigured,
+    isSecureOrigin,
+    isLoading: authLoading,
+    isAuthenticated,
+    user,
+    error: authError,
+    login,
+    retrySync,
+  } = useAuth();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [city, setCity] = useState<string>(user.city);
+  const [city, setCity] = useState('');
   const [tagsInput, setTagsInput] = useState('');
   const [expiryDate, setExpiryDate] = useState(() => toDatetimeLocalValue());
+  const [ownerId, setOwnerId] = useState<number | null>(null);
   const [loading, setLoading] = useState(mode === 'edit');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (mode === 'create') setCity(user.city);
-  }, [mode, user.city]);
 
   useEffect(() => {
     if (mode !== 'edit') return;
@@ -47,6 +54,7 @@ export function ListingFormPage({ mode }: { mode: Mode }) {
         setCity(listing.city);
         setTagsInput(listing.tags.join(', '));
         setExpiryDate(toDatetimeLocalValue(listing.expiryDate));
+        setOwnerId(listing.userId);
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -82,7 +90,6 @@ export function ListingFormPage({ mode }: { mode: Mode }) {
           city: city.trim(),
           tags,
           expiryDate: expiryIso,
-          userId: user.id,
         });
         navigate(`/listings/${created.id}`);
         return;
@@ -104,15 +111,118 @@ export function ListingFormPage({ mode }: { mode: Mode }) {
     }
   }
 
-  if (loading) {
+  const backHref = mode === 'edit' ? `/listings/${listingId}` : '/';
+
+  if (authLoading || (mode === 'edit' && loading)) {
     return (
-      <div className="page-shell">
+      <div className="page-shell max-w-2xl">
         <div className="h-80 animate-pulse rounded-2xl bg-leaf-100/70" />
       </div>
     );
   }
 
-  const backHref = mode === 'edit' ? `/listings/${listingId}` : '/';
+  if (!isConfigured) {
+    return (
+      <div className="page-shell max-w-2xl space-y-4">
+        <Link
+          to={backHref}
+          className="text-sm font-semibold text-leaf-800 hover:underline"
+        >
+          ← Tillbaka
+        </Link>
+        <Alert tone="error">
+          Auth0 är inte konfigurerat i frontend. Sätt{' '}
+          <code>VITE_AUTH0_DOMAIN</code>, <code>VITE_AUTH0_CLIENT_ID</code>{' '}
+          och <code>VITE_AUTH0_AUDIENCE</code> i <code>.env</code> i projektroten.
+        </Alert>
+      </div>
+    );
+  }
+
+  if (!isSecureOrigin) {
+    return (
+      <div className="page-shell max-w-2xl space-y-4">
+        <Link
+          to={backHref}
+          className="text-sm font-semibold text-leaf-800 hover:underline"
+        >
+          ← Tillbaka
+        </Link>
+        <Alert tone="error">
+          {authError ??
+            'Öppna sidan via http://localhost:5500 eller HTTPS för att kunna logga in med Auth0.'}
+        </Alert>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="page-shell fade-up max-w-2xl space-y-6">
+        <Link
+          to={backHref}
+          className="text-sm font-semibold text-leaf-800 hover:underline"
+        >
+          ← Tillbaka
+        </Link>
+        <div className="space-y-4 rounded-[1.5rem] border border-leaf-900/10 bg-white/85 p-6 shadow-sm sm:p-8">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-leaf-950 sm:text-3xl">
+            {mode === 'create'
+              ? 'Logga in för att lägga upp mat'
+              : 'Logga in för att redigera annonsen'}
+          </h1>
+          <p className="text-sm text-muted">
+            Du behöver vara inloggad med ditt konto för att skapa eller ändra
+            annonser.
+          </p>
+          <button
+            type="button"
+            onClick={() => void login(`${location.pathname}${location.search}`)}
+            className="rounded-lg bg-leaf-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-800"
+          >
+            Logga in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="page-shell max-w-2xl space-y-4">
+        <Link
+          to={backHref}
+          className="text-sm font-semibold text-leaf-800 hover:underline"
+        >
+          ← Tillbaka
+        </Link>
+        <Alert tone="error">
+          {authError ?? 'Kunde inte hämta din användarprofil från backend.'}
+        </Alert>
+        <button
+          type="button"
+          onClick={() => void retrySync()}
+          className="rounded-lg bg-leaf-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-800"
+        >
+          Försök igen
+        </button>
+      </div>
+    );
+  }
+
+  if (mode === 'edit' && ownerId !== null && ownerId !== user.id) {
+    return (
+      <div className="page-shell max-w-2xl space-y-4">
+        <Link
+          to={backHref}
+          className="text-sm font-semibold text-leaf-800 hover:underline"
+        >
+          ← Tillbaka
+        </Link>
+        <Alert tone="error">Du kan bara redigera dina egna annonser.</Alert>
+      </div>
+    );
+  }
 
   return (
     <div className="page-shell fade-up max-w-2xl space-y-6">
@@ -128,7 +238,7 @@ export function ListingFormPage({ mode }: { mode: Mode }) {
         </h1>
         <p className="mt-2 text-sm text-muted">
           {mode === 'create'
-            ? `Publiceras som ${user.name} (id ${user.id}). Auth saknas ännu i backend — välj användare i menyn.`
+            ? `Publiceras som ${user.name}.`
             : 'Uppdatera fälten och spara. Utgångsdatum måste ligga i framtiden.'}
         </p>
       </div>
@@ -171,6 +281,7 @@ export function ListingFormPage({ mode }: { mode: Mode }) {
               maxLength={255}
               value={city}
               onChange={(e) => setCity(e.target.value)}
+              placeholder="t.ex. Stockholm"
               className="w-full rounded-lg border border-leaf-900/15 bg-white px-3 py-2 outline-none focus:border-leaf-700 focus:ring-2 focus:ring-leaf-300"
             />
           </label>
